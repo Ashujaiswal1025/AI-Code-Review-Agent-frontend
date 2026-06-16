@@ -1,65 +1,183 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useCallback, useEffect } from "react";
+import Sidebar from "./components/Sidebar";
+import ChatPanel from "./components/ChatPanel";
+import { IngestionStatus, Message } from "./types";
+
+function generateId(): string {
+  return `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function extractRepoName(url: string): string | null {
+  try {
+    const match = url.match(/github\.com\/([^/]+\/[^/\s?#]+)/);
+    return match ? match[1].replace(/\.git$/, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadChatHistory(repoName: string): Message[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const stored = localStorage.getItem(`chat_history:${repoName}`);
+    if (!stored) return [];
+    const parsed = JSON.parse(stored);
+    return parsed.map((m: Message & { timestamp: string }) => ({
+      ...m,
+      timestamp: new Date(m.timestamp),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function saveChatHistory(repoName: string, messages: Message[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(`chat_history:${repoName}`, JSON.stringify(messages));
+  } catch {
+    // Storage unavailable
+  }
+}
 
 export default function Home() {
+  const [repoUrl, setRepoUrl] = useState("");
+  const [repoName, setRepoName] = useState<string | null>(null);
+  const [ingestionStatus, setIngestionStatus] = useState<IngestionStatus>("idle");
+  const [ingestionError, setIngestionError] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [isTyping, setIsTyping] = useState(false);
+
+  useEffect(() => {
+    if (repoName && ingestionStatus === "success") {
+      const history = loadChatHistory(repoName);
+      if (history.length > 0) setMessages(history);
+    }
+  }, [repoName, ingestionStatus]);
+
+  useEffect(() => {
+    if (repoName && messages.length > 0) {
+      saveChatHistory(repoName, messages);
+    }
+  }, [messages, repoName]);
+
+  const handleIngest = useCallback(async () => {
+    const trimmedUrl = repoUrl.trim();
+    const extracted = extractRepoName(trimmedUrl);
+
+    if (!extracted) {
+      setIngestionStatus("error");
+      setIngestionError("Could not extract repository name from URL");
+      return;
+    }
+
+    setIngestionStatus("loading");
+    setIngestionError(null);
+    setMessages([]);
+
+    try {
+      const response = await fetch("/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo_url: trimmedUrl }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Server error: ${response.status}`);
+      }
+
+      await response.json();
+      setRepoName(extracted);
+      setIngestionStatus("success");
+    } catch (err) {
+      setIngestionStatus("error");
+      setIngestionError(
+        err instanceof Error ? err.message : "Failed to ingest repository"
+      );
+    }
+  }, [repoUrl]);
+
+  const handleSendMessage = useCallback(
+    async (text: string) => {
+      if (!repoName || !text.trim()) return;
+
+      const userMessage: Message = {
+        id: generateId(),
+        role: "user",
+        content: text.trim(),
+        timestamp: new Date(),
+      };
+
+      setMessages((prev) => [...prev, userMessage]);
+      setIsTyping(true);
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text.trim(), repo_name: repoName }),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.message || `Server error: ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        const assistantMessage: Message = {
+          id: generateId(),
+          role: "assistant",
+          content: data.response || "No response received.",
+          timestamp: new Date(),
+        };
+
+        setMessages((prev) => [...prev, assistantMessage]);
+      } catch (err) {
+        const errorMessage: Message = {
+          id: generateId(),
+          role: "assistant",
+          content: `⚠️ **Error:** ${
+            err instanceof Error ? err.message : "Failed to get response"
+          }\n\nPlease try again.`,
+          timestamp: new Date(),
+        };
+        setMessages((prev) => [...prev, errorMessage]);
+      } finally {
+        setIsTyping(false);
+      }
+    },
+    [repoName]
+  );
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div
+      className="flex h-screen overflow-hidden"
+      style={{ background: "#0A0A0F", color: "#F1F5F9" }}
+    >
+      <div className="hidden md:flex">
+        <Sidebar
+          repoUrl={repoUrl}
+          setRepoUrl={setRepoUrl}
+          ingestionStatus={ingestionStatus}
+          repoName={repoName}
+          onIngest={handleIngest}
+          onSuggestionClick={handleSendMessage}
+          errorMessage={ingestionError}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </div>
+
+      <div className="flex-1 flex flex-col min-w-0">
+        <ChatPanel
+          messages={messages}
+          isTyping={isTyping}
+          isReady={ingestionStatus === "success"}
+          onSend={handleSendMessage}
+        />
+      </div>
     </div>
   );
 }
