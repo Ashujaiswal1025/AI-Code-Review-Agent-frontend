@@ -85,7 +85,7 @@ export default function Sidebar({
             CodeReview AI
           </h1>
           <p className="text-xs" style={{ color: "#64748B" }}>
-            Powered by Claude
+            Powered by Ashu
           </p>
         </div>
       </div>
