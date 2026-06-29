@@ -22,6 +22,7 @@ export interface ChatPanelProps {
   isTyping: boolean;
   isReady: boolean;
   onSend: (text: string) => void;
+  onToggleSidebar?: () => void;
 }
 
 export interface MessageBubbleProps {

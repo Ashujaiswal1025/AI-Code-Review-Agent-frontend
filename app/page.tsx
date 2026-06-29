@@ -49,10 +49,12 @@ export default function Home() {
   const [ingestionError, setIngestionError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   useEffect(() => {
     if (repoName && ingestionStatus === "success") {
       const history = loadChatHistory(repoName);
+      // eslint-disable-next-line
       if (history.length > 0) setMessages(history);
     }
   }, [repoName, ingestionStatus]);
@@ -99,6 +101,8 @@ export default function Home() {
       );
     }
   }, [repoUrl]);
+
+
 
   const handleSendMessage = useCallback(
     async (text: string) => {
@@ -153,19 +157,39 @@ export default function Home() {
     [repoName]
   );
 
+  const handleSuggestionClick = useCallback((text: string) => {
+    setIsSidebarOpen(false);
+    handleSendMessage(text);
+  }, [handleSendMessage]);
+
   return (
     <div
-      className="flex h-screen overflow-hidden"
+      className="flex h-screen overflow-hidden relative"
       style={{ background: "#0A0A0F", color: "#F1F5F9" }}
     >
-      <div className="hidden md:flex">
+      {/* Mobile overlay */}
+      {isSidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black/50 z-40 md:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+
+      <div 
+        className={`fixed inset-y-0 left-0 z-50 transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0 ${
+          isSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
         <Sidebar
           repoUrl={repoUrl}
           setRepoUrl={setRepoUrl}
           ingestionStatus={ingestionStatus}
           repoName={repoName}
-          onIngest={handleIngest}
-          onSuggestionClick={handleSendMessage}
+          onIngest={() => {
+            handleIngest();
+            setIsSidebarOpen(false);
+          }}
+          onSuggestionClick={handleSuggestionClick}
           errorMessage={ingestionError}
         />
       </div>
@@ -176,6 +200,7 @@ export default function Home() {
           isTyping={isTyping}
           isReady={ingestionStatus === "success"}
           onSend={handleSendMessage}
+          onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         />
       </div>
     </div>

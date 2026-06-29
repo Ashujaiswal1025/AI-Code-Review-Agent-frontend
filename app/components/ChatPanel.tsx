@@ -10,6 +10,7 @@ export default function ChatPanel({
   isTyping,
   isReady,
   onSend,
+  onToggleSidebar,
 }: ChatPanelProps) {
   const [inputMessage, setInputMessage] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -60,6 +61,19 @@ export default function ChatPanel({
         className="flex items-center gap-3 px-6 py-4 flex-shrink-0"
         style={{ borderBottom: "1px solid #1A1A2A" }}
       >
+        {onToggleSidebar && (
+          <button 
+            onClick={onToggleSidebar}
+            className="md:hidden flex-shrink-0 text-[#64748B] hover:text-[#F1F5F9] transition-colors"
+            title="Toggle Sidebar"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+        )}
         <div className="flex items-center gap-2.5">
           <div
             className="w-2 h-2 rounded-full"
